@@ -3,7 +3,7 @@ name: Glyph Lattice Atlas runtime check
 on:
   push:
     branches:
-      - "ace/verified-repairs-clean"
+      - "ace/verified-repairs-v3"
     paths:
       - "lattice-react-port/**"
       - ".github/workflows/runtime-check.yml"
