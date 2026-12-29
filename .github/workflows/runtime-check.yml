@@ -1,10 +1,9 @@
 name: Glyph Lattice Atlas runtime check
-# PR synchronization trigger refresh
 
 on:
   push:
     branches:
-      - "ace/verified-repairs"
+      - "ace/verified-repairs-clean"
     paths:
       - "lattice-react-port/**"
       - ".github/workflows/runtime-check.yml"
@@ -26,10 +25,11 @@ jobs:
       run:
         working-directory: lattice-react-port
     steps:
-      - name: Checkout exact commit
+      - name: Checkout exact source commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -61,7 +61,7 @@ jobs:
           npm audit --json > ../runtime-logs/npm-audit.json 2> ../runtime-logs/npm-audit.stderr.log
           rc=$?
           echo "npm_audit_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
-          # Audit is recorded for review; build/test are the runtime acceptance gates.
+          # Advisory report is captured for review; build and test remain acceptance gates.
           exit 0
 
       - name: npm run build
@@ -89,13 +89,15 @@ jobs:
       - name: Commit generated package lock
         if: always() && steps.install.outcome == 'success'
         shell: bash
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "Lock Glyph Lattice Atlas dependencies"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
+            git push origin "HEAD:${TARGET_BRANCH}"
           else
             echo "package-lock.json already committed"
           fi
