@@ -6,6 +6,16 @@ export type GeometryMode = "chrysanthemum" | "metatron" | "flower" | "spiral";
 export type EvidenceLevel =
   "OBSERVED" | "SYMBOLIC" | "SPECIFICATION" | "IMPLEMENTED" | "TESTED" | "UNVERIFIED" | "FAILED";
 
+export const EVIDENCE_LEVELS: { level: EvidenceLevel; meaning: string }[] = [
+  { level: "OBSERVED", meaning: "Directly observed input or output; provenance should be retained." },
+  { level: "SYMBOLIC", meaning: "A symbolic interpretation or representation, not an external fact." },
+  { level: "SPECIFICATION", meaning: "Defined by the protocol or documented design." },
+  { level: "IMPLEMENTED", meaning: "Present in the application code; execution is not implied." },
+  { level: "TESTED", meaning: "Exercised by a named test with a recorded result." },
+  { level: "UNVERIFIED", meaning: "Not yet independently checked against the stated requirement." },
+  { level: "FAILED", meaning: "A check failed or the operation did not complete successfully." },
+];
+
 export interface FieldParams {
   geometry: GeometryMode;
   depth: number; // 1–12 layers / rings
