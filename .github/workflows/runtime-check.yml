@@ -9,7 +9,7 @@ on:
       - ".github/workflows/runtime-check.yml"
   pull_request:
     branches:
-      - main
+      - "ace/runtime-check-ca5f833"
   workflow_dispatch:
 
 permissions:
