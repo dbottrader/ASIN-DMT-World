@@ -3,14 +3,17 @@ name: Glyph Lattice Atlas runtime check
 on:
   push:
     branches:
-      - "ace/runtime-check-ca5f833"
+      - "ace/verified-repairs"
     paths:
       - "lattice-react-port/**"
       - ".github/workflows/runtime-check.yml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
   runtime-check:
@@ -33,14 +36,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p ../runtime-logs
-          set +e
           node -v 2>&1 | tee ../runtime-logs/node-version.log
-          rc=${PIPESTATUS[0]}
-          echo "node_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
           npm -v 2>&1 | tee ../runtime-logs/npm-version.log
-          rc=${PIPESTATUS[0]}
-          echo "npm_version_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
-          exit 0
 
       - name: npm install
         id: install
@@ -50,30 +47,54 @@ jobs:
           npm install 2>&1 | tee ../runtime-logs/npm-install.log
           rc=${PIPESTATUS[0]}
           echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
-          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      - name: npm audit report
+        if: always() && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > ../runtime-logs/npm-audit.json 2> ../runtime-logs/npm-audit.stderr.log
+          rc=$?
+          echo "npm_audit_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          # Audit is recorded for review; build/test are the runtime acceptance gates.
           exit 0
 
       - name: npm run build
         id: build
+        if: always() && steps.install.outcome == 'success'
         shell: bash
         run: |
           set +e
           npm run build 2>&1 | tee ../runtime-logs/npm-build.log
           rc=${PIPESTATUS[0]}
           echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
-          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
-          exit 0
+          exit "$rc"
 
       - name: npm test
         id: test
+        if: always() && steps.install.outcome == 'success'
         shell: bash
         run: |
           set +e
           npm test 2>&1 | tee ../runtime-logs/npm-test.log
           rc=${PIPESTATUS[0]}
           echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
-          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
-          exit 0
+          exit "$rc"
+
+      - name: Commit generated package lock
+        if: always() && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Lock Glyph Lattice Atlas dependencies"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          else
+            echo "package-lock.json already committed"
+          fi
 
       - name: Record generated lockfile
         if: always()
@@ -86,7 +107,7 @@ jobs:
             echo "package-lock.json was not generated" | tee ../runtime-logs/package-lock-status.txt
           fi
 
-      - name: Upload raw logs and generated lockfile
+      - name: Upload raw logs, audit report, and lockfile
         if: always()
         uses: actions/upload-artifact@v4
         with:
