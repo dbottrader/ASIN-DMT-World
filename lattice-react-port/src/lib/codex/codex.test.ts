@@ -84,6 +84,17 @@ describe("canonical JSON + SHA-256", () => {
     );
     expect(canonical({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
   });
+  it("rejects undefined and sparse array entries instead of emitting invalid JSON", () => {
+    expect(() => canonical([1, undefined, 3])).toThrow(/undefined or sparse array/);
+    const sparse = [1, 2, 3];
+    delete sparse[1];
+    expect(() => canonical(sparse)).toThrow(/undefined or sparse array/);
+  });
+  it("rejects non-finite numbers", () => {
+    expect(() => canonical([NaN])).toThrow(/NaN or Infinity/);
+    expect(() => canonical({ value: Infinity })).toThrow(/NaN or Infinity/);
+    expect(() => canonical(-Infinity)).toThrow(/NaN or Infinity/);
+  });
   it("matches known SHA-256 vector", async () => {
     expect(await sha256Hex("abc")).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -130,6 +141,24 @@ describe("receipts", () => {
     expect(res.detail).toMatch(/State digest mismatch/);
   });
 
+  it("rejects forged derived metrics even when the attacker recomputes the state digest", async () => {
+    const r = await captureReceipt(input);
+    const forged = { ...r, state: { ...r.state, metrics: { ...r.state.metrics, primitives: r.state.metrics.primitives + 1 } } };
+    forged.digest = await sha256Hex(canonical({ protocolVersion: forged.protocolVersion, ...forged.state }));
+    expect(await verifyReceipt(forged)).toEqual({ ok: false, detail: "Derived metrics mismatch" });
+  });
+  it("rejects forged timeSeconds even when the attacker recomputes the state digest", async () => {
+    const r = await captureReceipt(input);
+    const forged = { ...r, state: { ...r.state, timeSeconds: r.state.timeSeconds + 1 } };
+    forged.digest = await sha256Hex(canonical({ protocolVersion: forged.protocolVersion, ...forged.state }));
+    expect(await verifyReceipt(forged)).toEqual({ ok: false, detail: "Derived timeSeconds mismatch" });
+  });
+  it("rejects unsupported protocol versions even when the attacker recomputes the state digest", async () => {
+    const r = await captureReceipt(input);
+    const forged = { ...r, protocolVersion: "ASIN-CODEX-PROTOCOL/999" };
+    forged.digest = await sha256Hex(canonical({ protocolVersion: forged.protocolVersion, ...forged.state }));
+    expect(await verifyReceipt(forged)).toEqual({ ok: false, detail: "Unsupported protocol version: ASIN-CODEX-PROTOCOL/999" });
+  });
   it("rejects never-hashed receipts", async () => {
     const r = await captureReceipt(input);
     expect((await verifyReceipt({ ...r, status: "FAILED", digest: null })).ok).toBe(false);
