@@ -1,4 +1,5 @@
 name: Glyph Lattice Atlas runtime check
+# PR synchronization trigger refresh
 
 on:
   push:
