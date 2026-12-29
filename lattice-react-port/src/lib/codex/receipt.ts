@@ -88,26 +88,28 @@ export async function captureReceipt(input: {
   return base;
 }
 
-/** Re-derive geometry and every deterministic derived field before checking the receipt digest. */
+/** Re-derive geometry and every deterministic derived field before accepting a receipt. */
 export async function verifyReceipt(r: Receipt): Promise<{ ok: boolean; detail: string }> {
   if (r.status !== "HASHED" || !r.digest) return { ok: false, detail: "Receipt was never hashed" };
   if (r.protocolVersion !== PROTOCOL_VERSION)
     return { ok: false, detail: `Unsupported protocol version: ${r.protocolVersion}` };
   try {
+    const prims = generateField(r.state.params, r.state.frame, r.state.room);
+    const g = await sha256Hex(serializePrimitives(prims));
+    if (g !== r.state.geometryDigest)
+      return { ok: false, detail: "Geometry digest mismatch on regeneration" };
+
+    const d = await sha256Hex(canonical({ protocolVersion: r.protocolVersion, ...r.state }));
+    if (d !== r.digest) return { ok: false, detail: "State digest mismatch" };
+
     const expectedTimeSeconds = Number((r.state.frame / FPS).toFixed(4));
     if (r.state.timeSeconds !== expectedTimeSeconds)
       return { ok: false, detail: "Derived timeSeconds mismatch" };
 
-    const prims = generateField(r.state.params, r.state.frame, r.state.room);
     const expectedMetrics = computeMetrics(prims, r.state.params, r.state.frame);
     if (canonical(r.state.metrics) !== canonical(expectedMetrics))
       return { ok: false, detail: "Derived metrics mismatch" };
 
-    const g = await sha256Hex(serializePrimitives(prims));
-    if (g !== r.state.geometryDigest)
-      return { ok: false, detail: "Geometry digest mismatch on regeneration" };
-    const d = await sha256Hex(canonical({ protocolVersion: r.protocolVersion, ...r.state }));
-    if (d !== r.digest) return { ok: false, detail: "State digest mismatch" };
     return { ok: true, detail: "Geometry, derived fields, protocol version, and both digests match" };
   } catch (e) {
     return { ok: false, detail: e instanceof Error ? e.message : String(e) };
