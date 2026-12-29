@@ -7,6 +7,9 @@ on:
     paths:
       - "lattice-react-port/**"
       - ".github/workflows/runtime-check.yml"
+  pull_request:
+    branches:
+      - "ace/runtime-check-ca5f833"
   workflow_dispatch:
 
 permissions:
