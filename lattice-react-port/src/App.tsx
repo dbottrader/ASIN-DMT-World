@@ -1,0 +1,46 @@
+import { useMemo, useState } from "react";
+import { Activity, Aperture, ArrowDownToLine, Camera, CircleHelp, Download, Grid3X3, ImagePlus, Layers3, Pause, Play, RefreshCw, RotateCcw, ShieldCheck, StepForward, Upload, Waves } from "lucide-react";
+import { FieldRenderer } from "./components/codex/FieldRenderer";
+import { useCodex } from "./hooks/use-codex";
+import { computeMetrics, generateField } from "./lib/codex/geometry";
+import { download, receiptToText } from "./lib/codex/receipt";
+import { DEFAULT_PARAMS, EVIDENCE_LEVELS, GEOMETRIES, PARAM_LIMITS, ROOMS } from "./lib/codex/types";
+import type { FieldParams, Receipt } from "./lib/codex/types";
+
+export default function App(){
+ const reduced=window.matchMedia?.("(prefers-reduced-motion: reduce)").matches??false;
+ const {state,actions}=useCodex(reduced); const [tab,setTab]=useState<"controls"|"receipts"|"evidence">("controls"); const [selected,setSelected]=useState<string>("all");
+ const metrics=useMemo(()=>computeMetrics(generateField(state.params,state.frame,state.room),state.params,state.frame),[state.params,state.frame,state.room]);
+ const update=(key:keyof FieldParams,value:number|string)=>actions.setParams({[key]:value} as Partial<FieldParams>);
+ const saveReceipt=(r:Receipt)=>download(r.id+".json",JSON.stringify(r,null,2),"application/json");
+ const exportSvg=()=>{const canvas=document.querySelector("canvas");if(!canvas)return;const a=document.createElement("a");a.download="glyph-lattice-field.png";a.href=canvas.toDataURL("image/png");a.click();};
+ const upload=(f?:File)=>{if(f)void actions.uploadImage(f)};
+ return <main className="app-shell">
+  <header className="topbar"><a className="brand" href="#"><span className="brand-mark">▲</span><span>ASIN <i>•</i> DMT WORLD<small>SPATIAL CODEX / GLYPH LATTICE ATLAS</small></span></a><div className="top-status"><span className="pulse"/> LOCAL SESSION <b>·</b> {state.running?"RUNNING":"PAUSED"} <b>·</b> {state.frame.toString().padStart(6,"0")}</div><button className="icon-button" title="Export field as PNG" onClick={exportSvg}><Download size={17}/></button></header>
+  <section className="hero"><div><div className="eyebrow">DETERMINISTIC GEOMETRY LABORATORY <span>BUILD 01</span></div><h1>Glyph Lattice <em>Atlas</em></h1><p>Explore structured fields. Change parameters, animate the system, capture reproducible states, and verify their hashes.</p></div><div className="hero-badge"><Aperture size={30}/><span>MODEL<br/><b>NOT EVIDENCE</b></span></div></section>
+  <nav className="room-nav">{ROOMS.map(r=><button key={r.id} className={state.room===r.id?"active":""} onClick={()=>actions.setRoom(r.id)}><span>{r.id==="world"?"◉":r.id==="glyph"?"✳":r.id==="lattice"?"⌗":"⌘"}</span>{r.label}</button>)}</nav>
+  <section className="workspace">
+   <div className="field-panel">
+    <div className="panel-heading"><div><span className="eyebrow">LIVE FIELD / {state.room.toUpperCase()}</span><h2>{GEOMETRIES.find(g=>g.id===state.params.geometry)?.label}</h2></div><span className="live-chip"><span className="pulse"/>{state.running?"LIVE":"STATIC"}</span></div>
+    <div className="field-stage"><div className="field-orbit orbit-one"/><div className="field-orbit orbit-two"/><FieldRenderer params={state.params} frame={state.frame} room={state.room} imageUrl={state.imageUrl} image={state.image} showImage={state.showImageOverlay} className="field-canvas"/></div>
+    <div className="transport"><button className="primary-button" onClick={actions.toggleRun}>{state.running?<Pause size={16}/>:<Play size={16}/>} {state.running?"PAUSE":"PLAY"}</button><button className="secondary-button" onClick={actions.step}><StepForward size={16}/> STEP</button><button className="secondary-button" onClick={actions.reset}><RotateCcw size={16}/> RESET</button><span className="frame-readout">FRAME <b>{state.frame.toLocaleString()}</b></span></div>
+    <div className="metrics-grid">{[["PRIMITIVES",metrics.primitives],["VERTICES",metrics.vertices.toLocaleString()],["PATH LENGTH",metrics.pathLength],["ROTATION",metrics.rotationDeg+"°"],["RADIAL SPREAD",metrics.radialSpread],["SYMMETRY",metrics.symmetryOrder+"-FOLD"]].map(([k,v])=><div className="metric" key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
+   </div>
+   <aside className="side-panel">
+    <div className="tabs"><button className={tab==="controls"?"selected":""} onClick={()=>setTab("controls")}>CONTROLS</button><button className={tab==="receipts"?"selected":""} onClick={()=>setTab("receipts")}>RECEIPTS <b>{state.receipts.length}</b></button><button className={tab==="evidence"?"selected":""} onClick={()=>setTab("evidence")}>EVIDENCE</button></div>
+    {tab==="controls"&&<div className="tab-content">
+      <label className="control-label">GEOMETRY FAMILY</label><div className="geometry-grid">{GEOMETRIES.map(g=><button key={g.id} className={state.params.geometry===g.id?"chosen":""} onClick={()=>update("geometry",g.id)}>{g.label}</button>)}</div>
+      {(["depth","density","symmetry","complexity"] as const).map(k=>{const c=PARAM_LIMITS[k];return <div className="range-control" key={k}><div><label>{c.label.toUpperCase()}</label><output>{state.params[k]}</output></div><input type="range" min={c.min} max={c.max} step={c.step} value={state.params[k]} onChange={e=>update(k,Number(e.target.value))}/><small>{c.hint}</small></div>})}
+      <div className="seed-row"><label>DETERMINISTIC SEED</label><input type="number" value={state.params.seed} onChange={e=>update("seed",Number(e.target.value)||0)}/><button title="Randomize seed" onClick={()=>update("seed",Math.floor(Math.random()*100000))}><RefreshCw size={15}/></button></div>
+      <div className="divider"/>
+      <div className="upload-box"><div className="upload-title"><ImagePlus size={17}/> FORMATION IMAGE <span>{state.image?.status??"OPTIONAL"}</span></div><label className="file-button"><Upload size={15}/> CHOOSE IMAGE<input type="file" accept="image/*" onChange={e=>upload(e.target.files?.[0])}/></label>{state.image&&<div className="image-info"><span>{state.image.fileName}</span><small>{state.image.width} × {state.image.height} · SHA {state.image.sha256?.slice(0,12)??"FAILED"}</small><label><input type="checkbox" checked={state.showImageOverlay} onChange={e=>actions.setOverlay(e.target.checked)}/> Show overlay</label><button className="text-button" onClick={actions.adoptImageSymmetry}>Use measured symmetry ({state.image.bestOrder})</button><button className="text-button danger" onClick={actions.clearImage}>Remove image</button></div>}</div>
+      <button className="capture-button" disabled={state.busy} onClick={()=>void actions.capture()}><Camera size={17}/>{state.busy?"PROCESSING…":"CAPTURE STATE RECEIPT"}</button>
+     </div>}
+    {tab==="receipts"&&<div className="tab-content"><div className="section-intro">Captured states are stored in this browser session. Verification regenerates geometry and recomputes both digests.</div>{state.receipts.length===0?<div className="empty-state"><ShieldCheck size={30}/><b>No receipts yet</b><span>Capture a state to create its SHA-256 receipt.</span></div>:state.receipts.map(r=><div className="receipt-card" key={r.id}><div className="receipt-head"><b>{r.id}</b><span className={r.verification==="TESTED"?"good":r.status==="FAILED"?"bad":"pending"}>{r.verification==="TESTED"?"VERIFIED":r.status}</span></div><small>{r.capturedAt}</small><div className="receipt-hash">{r.digest??r.error??"Hash unavailable"}</div><div className="receipt-actions"><button onClick={()=>void actions.verify(r)}><ShieldCheck size={14}/> VERIFY</button><button onClick={()=>actions.restore(r)}><RotateCcw size={14}/> RESTORE</button><button onClick={()=>saveReceipt(r)}><Download size={14}/> JSON</button><button onClick={()=>download(r.id+".txt",receiptToText(r),"text/plain")}><ArrowDownToLine size={14}/> TXT</button></div></div>)}</div>}
+    {tab==="evidence"&&<div className="tab-content"><div className="section-intro">Evidence labels separate what is measured, implemented, interpreted, and still unknown.</div>{EVIDENCE_LEVELS.map(e=><div className="evidence-row" key={e.level}><b>{e.level}</b><span>{e.meaning}</span></div>)}<div className="boundary-note"><CircleHelp size={17}/><p>The generated geometry is a mathematical visualization. It does not establish the external existence of entities, places, or experiences.</p></div></div>}
+   </aside>
+  </section>
+  <section className="activity-panel"><div className="activity-heading"><div><Activity size={16}/> SESSION ACTIVITY</div><button onClick={()=>download("codex-session-log.json",JSON.stringify(state.log,null,2),"application/json")}>EXPORT LOG <Download size={13}/></button></div><div className="activity-list">{state.log.slice(0,7).map(x=><div className="activity-line" key={x.id}><time>{new Date(x.at).toLocaleTimeString()}</time><b className={x.level}>{x.level.toUpperCase()}</b><span>{x.message}</span></div>)}{!state.log.length&&<small>Session events will appear here.</small>}</div></section>
+  <footer><span>ASIN-HHC / SPATIAL CODEX</span><span>PROTOCOL { "ASIN-CODEX-PROTOCOL/1.2" }</span><span>LOCAL-FIRST · NO EXTERNAL CLAIMS</span></footer>
+ </main>;
+}
