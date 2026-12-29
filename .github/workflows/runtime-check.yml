@@ -1,0 +1,98 @@
+name: Glyph Lattice Atlas runtime check
+
+on:
+  push:
+    branches:
+      - "ace/runtime-check-ca5f833"
+    paths:
+      - "lattice-react-port/**"
+      - ".github/workflows/runtime-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lattice-react-port
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lattice-react-port/package.json
+
+      - name: Record runtime versions
+        shell: bash
+        run: |
+          mkdir -p ../runtime-logs
+          set +e
+          node -v 2>&1 | tee ../runtime-logs/node-version.log
+          rc=${PIPESTATUS[0]}
+          echo "node_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          npm -v 2>&1 | tee ../runtime-logs/npm-version.log
+          rc=${PIPESTATUS[0]}
+          echo "npm_version_exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          exit 0
+
+      - name: npm install
+        id: install
+        shell: bash
+        run: |
+          set +e
+          npm install 2>&1 | tee ../runtime-logs/npm-install.log
+          rc=${PIPESTATUS[0]}
+          echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: npm run build
+        id: build
+        shell: bash
+        run: |
+          set +e
+          npm run build 2>&1 | tee ../runtime-logs/npm-build.log
+          rc=${PIPESTATUS[0]}
+          echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: npm test
+        id: test
+        shell: bash
+        run: |
+          set +e
+          npm test 2>&1 | tee ../runtime-logs/npm-test.log
+          rc=${PIPESTATUS[0]}
+          echo "exit_code=$rc" | tee -a ../runtime-logs/exit-codes.txt
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Record generated lockfile
+        if: always()
+        shell: bash
+        run: |
+          if [ -f package-lock.json ]; then
+            cp package-lock.json ../runtime-logs/package-lock.json
+            sha256sum package-lock.json | tee ../runtime-logs/package-lock.sha256
+          else
+            echo "package-lock.json was not generated" | tee ../runtime-logs/package-lock-status.txt
+          fi
+
+      - name: Upload raw logs and generated lockfile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glyph-lattice-runtime-logs-${{ github.sha }}
+          path: runtime-logs/
+          if-no-files-found: error
+          retention-days: 30
