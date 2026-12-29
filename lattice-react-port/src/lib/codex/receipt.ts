@@ -19,10 +19,29 @@ export async function sha256Hex(data: string | ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Canonical JSON: recursively sorted keys, no whitespace. */
+/** Canonical JSON: recursively sorted keys, no whitespace. Undefined object properties
+ * are omitted (JSON object semantics); undefined array entries and non-finite numbers
+ * are rejected because they have no unambiguous canonical JSON representation.
+ */
 export function canonical(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value === null) return "null";
+  if (typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) throw new TypeError("Canonical JSON does not allow NaN or Infinity");
+    return JSON.stringify(value);
+  }
+  if (typeof value === "undefined") throw new TypeError("Canonical JSON does not allow undefined values here");
+  if (typeof value !== "object") throw new TypeError(`Canonical JSON does not support ${typeof value} values`);
+  if (Array.isArray(value)) {
+    const items: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      if (!(i in value) || value[i] === undefined) {
+        throw new TypeError("Canonical JSON does not allow undefined or sparse array entries");
+      }
+      items.push(canonical(value[i]));
+    }
+    return `[${items.join(",")}]`;
+  }
   const obj = value as Record<string, unknown>;
   return `{${Object.keys(obj)
     .filter((k) => obj[k] !== undefined)
@@ -69,17 +88,29 @@ export async function captureReceipt(input: {
   return base;
 }
 
-/** Re-derive geometry from recorded params and re-hash; compare to stored digests. */
+/** Re-derive geometry and every deterministic derived field before accepting a receipt. */
 export async function verifyReceipt(r: Receipt): Promise<{ ok: boolean; detail: string }> {
   if (r.status !== "HASHED" || !r.digest) return { ok: false, detail: "Receipt was never hashed" };
+  if (r.protocolVersion !== PROTOCOL_VERSION)
+    return { ok: false, detail: `Unsupported protocol version: ${r.protocolVersion}` };
   try {
     const prims = generateField(r.state.params, r.state.frame, r.state.room);
     const g = await sha256Hex(serializePrimitives(prims));
     if (g !== r.state.geometryDigest)
       return { ok: false, detail: "Geometry digest mismatch on regeneration" };
+
     const d = await sha256Hex(canonical({ protocolVersion: r.protocolVersion, ...r.state }));
     if (d !== r.digest) return { ok: false, detail: "State digest mismatch" };
-    return { ok: true, detail: "Geometry regenerated and both digests match" };
+
+    const expectedTimeSeconds = Number((r.state.frame / FPS).toFixed(4));
+    if (r.state.timeSeconds !== expectedTimeSeconds)
+      return { ok: false, detail: "Derived timeSeconds mismatch" };
+
+    const expectedMetrics = computeMetrics(prims, r.state.params, r.state.frame);
+    if (canonical(r.state.metrics) !== canonical(expectedMetrics))
+      return { ok: false, detail: "Derived metrics mismatch" };
+
+    return { ok: true, detail: "Geometry, derived fields, protocol version, and both digests match" };
   } catch (e) {
     return { ok: false, detail: e instanceof Error ? e.message : String(e) };
   }
